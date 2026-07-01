@@ -20,10 +20,19 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel
 
+from awi_mcp import build_awi_mcp
 from render import render_desk
 from world import DeskWorld
 
 world = DeskWorld()  # 单个全局世界,自己独立运行
+
+# 世界说明书（= MCP prompt "guidance"；大脑读了就懂怎么用我）。
+SIM_DESK_GUIDANCE = (
+    "我是「sim-desk」世界：一块可画的仿真桌面画板。你能看到画布的渲染图，并用工具在上面作业。\n"
+    "工具：move_pen（把笔移到某坐标）、draw（画）、erase（擦）。每个工具的参数见它自己的声明。\n"
+    "感知（perceive）给你画布渲染图 + 结构 state（如笔的位置）。\n"
+    "纪律：只有用户明确要求动手（移动/画/擦）时才调工具；只是打招呼/提问/让你描述看到了什么，就只用文字回应，不要动手。"
+)
 
 STREAM_FPS = 15  # 实时画面(MJPEG)帧率
 SSE_POLL_INTERVAL_S = 0.25  # AWI 流量 SSE 多久查一次新事件;与脑端 presentation/server 对齐
@@ -32,10 +41,15 @@ AWI_LOG_MAXLEN = 400  # 保留多少条 AWI 流量历史;与脑端 src/awi_log.p
 # 允许哪些网页源跨域访问;默认只放本机 :3000(脑端网页嵌本世界的 /stream),设 ANIMA_CORS_ORIGINS=* 可全开
 _CORS = [o.strip() for o in os.getenv("ANIMA_CORS_ORIGINS", "http://localhost:3000").split(",") if o.strip()]
 
-app = FastAPI(title="sim-desk world")
+# AWI（脑↔世界）走标准 MCP：世界作 MCP server 挂在 /mcp。sim-desk 的动作方法是 step，用 invoke_fn 覆盖。
+mcp_asgi, mcp_lifespan = build_awi_mcp(world, guidance=SIM_DESK_GUIDANCE, server_name="sim-desk",
+                                      invoke_fn=world.step)
+
+app = FastAPI(title="sim-desk world", lifespan=mcp_lifespan)
 app.add_middleware(
     CORSMiddleware, allow_origins=_CORS, allow_methods=["*"], allow_headers=["*"]
 )
+app.mount("/mcp", mcp_asgi)   # 大脑经此 list_tools / read_resource(感知) / call_tool / get_prompt(说明书)
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 
@@ -52,31 +66,7 @@ def _log(method: str, summary: str) -> None:
     _LOG.append({"id": _SEQ, "ts": time.strftime("%H:%M:%S"), "method": method, "summary": summary})
 
 
-# ===== AWI 四个端点 =====
-@app.get("/capabilities")  # 世界声明自己有哪些高层动作
-def capabilities() -> dict:
-    caps = world.capabilities()
-    _log("capabilities", f"→ 声明 {len(caps['tools'])} 个能力:{[t['name'] for t in caps['tools']]}")
-    return caps
-
-
-@app.get("/perceive")  # 看:当前 ground truth + 渲染图(base64)
-def perceive() -> dict:
-    state, image_png = world.observe()
-    _log("perceive", f"→ state={state}")
-    return {"state": state, "image_b64": base64.b64encode(image_png).decode()}
-
-
-class InvokeIn(BaseModel):
-    name: str
-    args: dict = {}
-
-
-@app.post("/invoke")  # 动:执行一个高层动作
-def invoke(inp: InvokeIn) -> dict:
-    res = world.step(inp.name, **inp.args)
-    _log("invoke", f"{inp.name}({inp.args}) → {res['message']}")
-    return res
+# ===== AWI（脑↔世界）现在走标准 MCP（挂在 /mcp）；旧的 /capabilities /perceive /invoke 已撤 =====
 
 
 @app.post("/reset")  # 世界自己复位
