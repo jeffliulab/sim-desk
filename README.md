@@ -1,32 +1,30 @@
 # sim-desk —— ANIMA 的一个独立「世界」
 
 一张虚拟桌面 + 一支笔 + 一块可涂画的画布。它是一个**单独运行的程序**,模拟「真实世界」:有自己的状态、
-自己的画面、还有一个给人用的界面(可切换「笔/橡皮」作画、复位)。ANIMA(大脑)不碰它的内部,只**隔着一套
-HTTP 接口**去观测它、操作它——就像看真实世界一样。
+自己的画面、还有一个给人用的界面(可切换「笔/橡皮」作画、复位)。ANIMA(大脑)不碰它的内部,只隔着
+**标准 MCP 接口**去观测它、操作它——就像看真实世界一样。
 
 它对外声明 **3 个工具**:`move_pen`(把笔移到某点)、`draw`(把某矩形区域 x1,x2,y1,y2 涂黑)、
 `erase`(把某矩形区域擦回空白)。
 
-## 它对外提供什么(它实现的就是 AWI)
+## 它对外提供什么(世界 = 一个标准 MCP server)
 
-任何「世界」都实现同一套 **AWI(Anima World Interface)**,ANIMA 那边换个 URL 就能接(这也是 sim2sim /
-上真机的路径):
+任何「世界」都是一个挂在 `/mcp` 的 **MCP server**,用三类原语说话,ANIMA 那边换个 URL 就能接
+(这也是 sim2sim / 上真机的路径):
 
 ```
-# AWI 四个端点(脑↔世界)
-GET  /capabilities  ->  {name, version, tools:[{name, description, parameters, kind}]}
-GET  /perceive      ->  {state:{"pen":[x,y], "drawn":N}, image_b64:"<png base64>"}
-POST /invoke {name, args}  ->  {ok, message, data}
-POST /reset         ->  {ok:true}     # 世界自己复位,给下面的人类 UI 用
+# 脑↔世界(标准 MCP,挂在 /mcp)
+Tools      tools/list · tools/call        ->  能力声明与调用(名字 + 描述 + JSON Schema 参数 + kind)
+Resources  resources/read anima://observation  ->  感知(state + 画面;本世界 state={"pen":[x,y],"drawn":N})
+Prompts    prompts/get "guidance"         ->  世界说明书(教大脑怎么跟我打交道)
 
-# 给人看的
-GET  /stream        ->  实时画面(MJPEG;摄像头 / MuJoCo 以后同理)
-GET  /awi-events    ->  AWI 实时流量(SSE,谁在调我的接口)
-GET  /awi-stats     ->  调用统计
-GET  /              ->  世界自己的人类 UI(实时画面 + AWI 状态条 + terminal)
-
-# 运维
-GET  /health        ->  {ok:true}    # 轻量在线探活(给 ANIMA 判断在线/离线;故意不记入 AWI 流量,免得刷屏)
+# 带外普通 HTTP(不进脑↔世界通道)
+POST /reset       ->  世界自己复位(给下面的人类 UI 用)
+GET  /stream      ->  实时画面(MJPEG;摄像头 / MuJoCo 以后同理)
+GET  /awi-events  ->  AWI 实时流量(SSE,谁在调我的接口)
+GET  /awi-stats   ->  调用统计
+GET  /            ->  世界自己的人类 UI(实时画面 + AWI 状态条 + terminal)
+GET  /health      ->  {ok:true}  # 轻量在线探活(给 ANIMA 判断在线/离线;故意不记入 AWI 流量,免得刷屏)
 ```
 
 ## 文件
