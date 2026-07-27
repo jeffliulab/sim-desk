@@ -1,50 +1,69 @@
-# sim-desk —— ANIMA 的一个独立「世界」
+<div align="center">
 
-一张虚拟桌面 + 一支笔 + 一块可涂画的画布。它是一个**单独运行的程序**,模拟「真实世界」:有自己的状态、
-自己的画面、还有一个给人用的界面(可切换「笔/橡皮」作画、复位)。ANIMA(大脑)不碰它的内部,只隔着
-**标准 MCP 接口**去观测它、操作它——就像看真实世界一样。
+<a href="README.md"><img src="https://img.shields.io/badge/Language-English-2f81f7?style=flat-square" alt="English"></a>
+<a href="README_zh.md"><img src="https://img.shields.io/badge/%E8%AF%AD%E8%A8%80-%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-e67e22?style=flat-square" alt="简体中文"></a>
 
-它对外声明 **3 个工具**:`move_pen`(把笔移到某点)、`draw`(把某矩形区域 x1,x2,y1,y2 涂黑)、
-`erase`(把某矩形区域擦回空白)。
+</div>
 
-## 它对外提供什么(世界 = 一个标准 MCP server)
+# sim-desk — a standalone world for ANIMA
 
-任何「世界」都是一个挂在 `/mcp` 的 **MCP server**,用三类原语说话,ANIMA 那边换个 URL 就能接
-(这也是 sim2sim / 上真机的路径):
+A virtual desk, a pen, and a canvas you can draw on. It is a **separately running program**
+standing in for "the real world": it has its own state, its own picture, and its own interface
+for a person to use (switch between pen and eraser to draw, and reset). ANIMA — the brain —
+never touches its internals. It observes and operates it across a **standard MCP interface**,
+exactly as it would the real world.
+
+It declares **three tools**: `move_pen` (move the pen to a point), `draw` (fill the rectangle
+x1, x2, y1, y2 black) and `erase` (clear a rectangle back to blank).
+
+## What it offers (a world is a standard MCP server)
+
+Every world is an **MCP server** mounted at `/mcp`, speaking three kinds of primitive. On
+ANIMA's side, changing the URL is all it takes to connect to a different one — which is also
+the path to sim2sim and to real hardware.
 
 ```
-# 脑↔世界(标准 MCP,挂在 /mcp)
-Tools      tools/list · tools/call        ->  能力声明与调用(名字 + 描述 + JSON Schema 参数 + kind)
-Resources  resources/read anima://observation  ->  感知(state + 画面;本世界 state={"pen":[x,y],"drawn":N})
-Prompts    prompts/get "guidance"         ->  世界说明书(教大脑怎么跟我打交道)
+# brain ↔ world (standard MCP, mounted at /mcp)
+Tools      tools/list · tools/call             ->  declare and invoke capabilities
+                                                   (name + description + JSON Schema + kind)
+Resources  resources/read anima://observation  ->  perception (state + image; here
+                                                   state = {"pen":[x,y], "drawn":N})
+Prompts    prompts/get "guidance"              ->  the world's guidance (how to deal with me)
 
-# 带外普通 HTTP(不进脑↔世界通道)
-POST /reset       ->  世界自己复位(给下面的人类 UI 用)
-GET  /stream      ->  实时画面(MJPEG;摄像头 / MuJoCo 以后同理)
-GET  /awi-events  ->  AWI 实时流量(SSE,谁在调我的接口)
-GET  /awi-stats   ->  调用统计
-GET  /            ->  世界自己的人类 UI(实时画面 + AWI 状态条 + terminal)
-GET  /health      ->  {ok:true}  # 轻量在线探活(给 ANIMA 判断在线/离线;故意不记入 AWI 流量,免得刷屏)
+# out-of-band plain HTTP (never on the brain ↔ world channel)
+POST /reset       ->  the world resets itself (used by the human UI below)
+GET  /stream      ->  live picture (MJPEG; a camera or MuJoCo works the same way)
+GET  /awi-events  ->  live AWI traffic (SSE — who is calling my interface)
+GET  /awi-stats   ->  call statistics
+GET  /            ->  the world's own human UI (live picture + AWI status bar + terminal)
+GET  /health      ->  {ok:true}  # lightweight liveness for ANIMA's online/offline dot;
+                                 # deliberately not counted as AWI traffic, or it would flood
 ```
 
-## 文件
+## Files
 
-- `world.py` —— `DeskWorld`:世界本体(笔位置 + 画布状态、3 个工具的 step、observe、reset)。
-- `render.py` —— 用 Pillow 把桌面 + 画布(涂黑的格子)+ 笔渲染成 PNG。
-- `server.py` —— FastAPI,把世界通过上面那套 HTTP 接口暴露出去 + 托管人类 UI。
-- `web/index.html` —— 给人用的单页:下方切换「笔 / 橡皮 / 移动」三个工具——笔、橡皮**拖出一个矩形选区**(带虚线框)
-  涂黑 / 擦除;移动拖动 = 移笔;另有「复位」。
+- `world.py` — `DeskWorld`: the world itself (pen position, canvas state, the step function for
+  each of the three tools, observe, reset).
+- `render.py` — renders desk, canvas (the blacked-in cells) and pen to a PNG with Pillow.
+- `server.py` — FastAPI: exposes the world over the interfaces above and hosts the human UI.
+- `web/index.html` — the single page for people. Three tools along the bottom: pen and eraser
+  **drag out a rectangular selection** (with a dashed outline) to fill or clear; move drags the
+  pen. Plus a reset button.
 
-## 怎么跑
+## Running it
 
 ```bash
-pip install -e .            # 或 pip install fastapi uvicorn pillow pydantic
+pip install -e .            # or: pip install fastapi uvicorn pillow pydantic
 uvicorn server:app --port 8100
 ```
 
-然后:
-- 打开 `http://localhost:8100` —— 世界自己的界面,选「笔/橡皮」拖出选区作画/擦除、选「移动」拖动移笔、点「复位」。
-- ANIMA(anima-zero)通过 `http://localhost:8100` 连这个世界来观测和操作它。
+Then:
 
-试一下「世界是独立的」:在这个界面里手动画几笔,ANIMA 那边下一次 perceive 就会看到画面变了——
-证明世界自己独立运行,大脑只是个观测者。
+- Open `http://localhost:8100` — the world's own interface. Pick pen or eraser and drag out a
+  selection to draw or clear, pick move and drag to move the pen, or press reset.
+- ANIMA (anima-zero) connects to this world at `http://localhost:8100` to observe and operate
+  it.
+
+Try proving to yourself that the world is genuinely independent: draw a few marks by hand in
+this interface, and ANIMA's next perception will show the picture has changed — the world runs
+on its own, and the brain is only an observer.
